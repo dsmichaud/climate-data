@@ -1,0 +1,40 @@
+name: Midday temperature preview
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '27 13,16 * * *'
+  push:
+    paths: ['forecast/bias/live.py', '.github/workflows/bias.yml', 'forecast/bias/models.json', 'forecast/bias/apply.py', 'forecast/bias/model.py']
+permissions:
+  contents: write
+concurrency: midday-forecast
+jobs:
+  preview:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install 'eccodes>=2.41,<3' 'pyproj>=3.6,<4' numpy
+      - run: python forecast/bias/live.py
+      - name: Save distinct forecasts on forecast-preview
+        shell: bash
+        run: |
+          set -euo pipefail
+          ref=refs/heads/forecast-preview
+          blob=$(git hash-object -w latest.json)
+          tree=$(printf '100644 blob %s\tlatest.json\n' "$blob" | git mktree)
+          parent=()
+          if git ls-remote --exit-code origin "$ref" >/dev/null; then
+            git fetch --depth=1 origin "$ref"
+            prev=$(git rev-parse FETCH_HEAD)
+            test "$(git ls-tree --name-only "$prev")" = latest.json
+            if [ "$(git rev-parse "$prev^{tree}")" = "$tree" ]; then exit 0; fi
+            parent=(-p "$prev")
+          fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          commit=$(git commit-tree "$tree" "${parent[@]}" -m 'Save midday NDFD comparison')
+          git push origin "$commit:$ref"
