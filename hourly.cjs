@@ -265,6 +265,7 @@ function processStation(id,st){
  }
  if(!loaded.length)return;
  finalize(g);const flags=qcGrid(g).length;
+ require('./events/build.cjs')(dir,g,{rhFromTTd,heatIndexF,windChillF});
  for(const [from,to] of [[1991,2020],[1991,last],[last-9,last]]){
   const days=Array.from({length:12},()=>Array.from({length:32},()=>[])),buckets=Array.from({length:365},()=>[]);
   for(let i=0;i<g.nDays;i++)if(g.dayY[i]>=from&&g.dayY[i]<=to){
