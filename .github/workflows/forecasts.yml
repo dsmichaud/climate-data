@@ -1,0 +1,45 @@
+name: NWS forecast archive
+on:
+  schedule:
+    - cron: '17 * * * *'
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['forecast/collect.py', 'forecast/stations.json', '.github/workflows/forecasts.yml']
+permissions:
+  contents: write
+concurrency:
+  group: nws-archive
+  cancel-in-progress: false
+jobs:
+  archive:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Capture NWS forecast products
+        id: collect
+        run: python3 forecast/collect.py
+      - name: Publish and verify snapshot
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FILE: ${{ steps.collect.outputs.file }}
+          TAG: ${{ steps.collect.outputs.tag }}
+        run: |
+          set -eu
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --latest=false --title "Station Climate • NWS forecasts ${TAG#nws-}" --notes "One ZIP per collection with hourly and day/night CSVs, source JSON, station grid metadata, retrieval times and coverage. See forecast/README.md on main. Partial captures are identified in manifest.json."
+          for delay in 1 5 15; do
+            gh release upload "$TAG" "$FILE" && break
+            sleep "$delay"
+          done
+          mkdir check
+          gh release download "$TAG" --pattern "$(basename "$FILE")" --dir check
+          cmp "$FILE" "check/$(basename "$FILE")"
+          echo "Verified $FILE"
+      - name: Flag gaps after preserving available data
+        if: steps.collect.outputs.missing != '0' && success()
+        run: |
+          echo "::error::Incomplete coverage. See the snapshot manifest and job summary."
+          exit 1

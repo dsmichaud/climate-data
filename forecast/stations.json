@@ -1,0 +1,67 @@
+{
+  "KALB": {
+    "lat": 42.74722,
+    "lon": -73.79912,
+    "tz": "America/New_York"
+  },
+  "KBOI": {
+    "lat": 43.56704,
+    "lon": -116.24053,
+    "tz": "America/Boise"
+  },
+  "KBOS": {
+    "lat": 42.36056,
+    "lon": -71.01056,
+    "tz": "America/New_York"
+  },
+  "KCON": {
+    "lat": 43.20489,
+    "lon": -71.50257,
+    "tz": "America/New_York"
+  },
+  "KDAW": {
+    "lat": 43.27939,
+    "lon": -70.92426,
+    "tz": "America/New_York"
+  },
+  "KDEN": {
+    "lat": 39.84658,
+    "lon": -104.65622,
+    "tz": "America/Denver"
+  },
+  "KGSP": {
+    "lat": 34.90611,
+    "lon": -82.21255,
+    "tz": "America/New_York"
+  },
+  "KMDW": {
+    "lat": 41.78417,
+    "lon": -87.75528,
+    "tz": "America/Chicago"
+  },
+  "KMIA": {
+    "lat": 25.79056,
+    "lon": -80.31639,
+    "tz": "America/New_York"
+  },
+  "KMLB": {
+    "lat": 28.09973,
+    "lon": -80.6356,
+    "tz": "America/New_York"
+  },
+  "KPHX": {
+    "lat": 33.427799,
+    "lon": -112.003465,
+    "tz": "America/Phoenix"
+  },
+  "KPSM": {
+    "lat": 43.08333,
+    "lon": -70.81667,
+    "tz": "America/New_York"
+  },
+  "KSFM": {
+    "lat": 43.4,
+    "lon": -70.71667,
+    "tz": "America/New_York"
+  }
+}
