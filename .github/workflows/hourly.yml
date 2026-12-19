@@ -1,0 +1,27 @@
+name: Hourly station archive
+on:
+  push:
+    branches: [main]
+    paths: ['hourly_release.py', '.github/workflows/hourly.yml']
+  workflow_dispatch:
+  schedule:
+    - cron: '16 14 * * 1'
+permissions:
+  contents: write
+concurrency:
+  group: hourly-archive
+  cancel-in-progress: false
+jobs:
+  archive:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Wait for the annual file inventory
+        run: curl --retry 20 --retry-delay 15 --retry-all-errors --fail --silent --show-error https://dsmichaud.github.io/climate/data/archives.json -o /dev/null
+      - name: Publish checksum-verified station bundles
+        run: python3 hourly_release.py
+        env:
+          GH_TOKEN: ${{ github.token }}
