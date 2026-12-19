@@ -1,0 +1,96 @@
+name: Reconstruct NDFD temperature forecasts
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/backfill.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: ndfd-temperature-recovery
+  cancel-in-progress: false
+env:
+  TAG: ndfd-temp-v1
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Prepare historical release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --latest=false --title "Historical NDFD temperatures • 2020–2026" --notes "One archived midday CONUS 2.5 km forecast sequence per available date, sampled at 13 airports. Each ZIP contains temperatures.csv, scores.csv and manifest.json with dates, gaps, source objects and checksums. GRIB reference times are not retrieval timestamps. See forecast/rebuild/README.md on main."
+  extract:
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 65
+    strategy:
+      fail-fast: false
+      max-parallel: 14
+      matrix:
+        include:
+          - first: '2026-07-01'
+            last: '2026-12-19'
+          - first: '2026-01-01'
+            last: '2026-06-30'
+          - first: '2025-07-01'
+            last: '2025-12-31'
+          - first: '2025-01-01'
+            last: '2025-06-30'
+          - first: '2024-07-01'
+            last: '2024-12-31'
+          - first: '2024-01-01'
+            last: '2024-06-30'
+          - first: '2023-07-01'
+            last: '2023-12-31'
+          - first: '2023-01-01'
+            last: '2023-06-30'
+          - first: '2022-07-01'
+            last: '2022-12-31'
+          - first: '2022-01-01'
+            last: '2022-06-30'
+          - first: '2021-07-01'
+            last: '2021-12-31'
+          - first: '2021-01-01'
+            last: '2021-06-30'
+          - first: '2020-07-01'
+            last: '2020-12-31'
+          - first: '2020-04-17'
+            last: '2020-06-30'
+    env:
+      FIRST: ${{ matrix.first }}
+      LAST: ${{ matrix.last }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Skip existing bundles
+        id: prior
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "$TAG" --json assets --jq '.assets[].name' | grep -Fx "ndfd-$FIRST-$LAST.zip"; then echo 'done=yes' >> "$GITHUB_OUTPUT"; fi
+      - uses: actions/setup-python@v5
+        if: steps.prior.outputs.done != 'yes'
+        with:
+          python-version: '3.12'
+      - name: Install GRIB decoder
+        if: steps.prior.outputs.done != 'yes'
+        run: python -m pip install 'eccodes>=2.41,<3' 'pyproj>=3.6,<4' numpy
+      - name: Recover forecast fields and match observations
+        if: steps.prior.outputs.done != 'yes'
+        id: build
+        run: python -u forecast/rebuild/recover.py "$FIRST" "$LAST"
+      - name: Publish and verify
+        if: steps.prior.outputs.done != 'yes'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FILE: ${{ steps.build.outputs.file }}
+          COVERAGE: ${{ steps.build.outputs.coverage }}
+        run: |
+          test "$COVERAGE" -ge 90
+          gh release upload "$TAG" "$FILE"
+          mkdir check
+          gh release download "$TAG" --pattern "$FILE" --dir check
+          cmp "$FILE" "check/$FILE"
