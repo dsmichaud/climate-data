@@ -1,6 +1,7 @@
 """Mirror only complete calendar years. Release bundles are immutable and content-addressed."""
 import concurrent.futures, gzip, hashlib, io, json, re, subprocess, time, urllib.request, zipfile
 from pathlib import Path
+from verify_bundle import verify
 
 SOURCE = 'https://dsmichaud.github.io/climate/data/'
 TAG = 'hourly-v1'
@@ -55,9 +56,11 @@ def main():
         gh('release','create',TAG,'--title','Station Climate hourly observations','--latest=false','--notes',
            'Iowa Environmental Mesonet airport reports in station local time. Each station ZIP includes annual CSVs and their SHA-256 checksums. Use the newest index for the active snapshot. Incomplete years and missing hours are possible. Source: '+SOURCE+'archives.json')
     assets = {x['name']:x for x in json.loads(gh('release','view',TAG,'--json','assets'))['assets']}
-    def upload(name, data):
+    def upload(name, data, meta=None):
         p=Path(name)
         p.write_bytes(data)
+        if meta is not None:
+            verify(p,expected=meta)
         gh('release','upload',TAG,name)
         assets.update({x['name']:x for x in json.loads(gh('release','view',TAG,'--json','assets'))['assets']})
         a=assets[name]
@@ -75,13 +78,16 @@ def main():
             meta={'station':station,'tz':info['tz'],'years':years}
             name=f'{station}-{min(years)}-{max(years)}-{sha(canonical(meta))[:12]}.zip'
             if name not in assets:
-                upload(name,bundle(station,meta,pool))
+                upload(name,bundle(station,meta,pool),meta)
             listing[station]={'file':name,'years':len(years),'bytes':assets[name]['size']}
             print(name,len(years),flush=True)
     index=canonical({'through':through,'stations':listing})
     name=f'index-{through}-{sha(index)[:12]}.json'
     if name not in assets:
         upload(name,index)
+    total=sum(v['bytes'] for v in listing.values())
+    count=sum(v['years'] for v in listing.values())
+    print(f'Active hourly backup {total/1e6:.2f} MB · {total/count/1000:.1f} kB per station-year')
     print('Verified release inventory',len(listing),sum(s['years'] for s in listing.values()))
 
 if __name__=='__main__':

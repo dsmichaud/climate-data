@@ -2,14 +2,38 @@
 // Input is the same QC'd local clock grid as the Hourly Climate product.
 const fs=require('node:fs'),path=require('node:path'),z=require('node:zlib');
 module.exports=function build(dir,g,{rhFromTTd,heatIndexF,windChillF}){
- const folder=path.join(dir,'events-v1');fs.mkdirSync(folder,{recursive:true});
+ const folder=path.join(dir,'events-v2');fs.mkdirSync(folder,{recursive:true});
  function save(key,values){
-  const buf=Buffer.alloc(values.length*4);
-  for(let i=0;i<values.length;i++){
-   const v=values[i];
-   buf.writeInt32LE(Number.isFinite(v)?Math.round(v*100):-2147483648,i*4)
+  // Keep daily columns whole. Split hourly fields into five-year blocks.
+  // An offset and the greatest common divisor pack hundredths losslessly.
+  const hourly=values.length===g.nH;
+  const gcd=(x,y)=>y?gcd(y,x%y):x;
+  for(let year=1991;year<=g.y1;year+=5){
+   const slot=y=>(Date.UTC(y,0,1)/86400000-g.t0)*24;
+   const start=hourly?slot(year):0,end=hourly?Math.min(slot(year+5),g.nH):values.length;
+   const nums=new Int32Array(end-start);
+   let lo=Infinity,hi=-Infinity,unit=0;
+   for(let i=start;i<end;i++){
+    const x=values[i];
+    if(!Number.isFinite(x)){nums[i-start]=-2147483648;continue}
+    const n=Math.round(x*100);
+    nums[i-start]=n;
+    lo=Math.min(lo,n);hi=Math.max(hi,n);
+    unit=gcd(unit,Math.abs(n))
+   }
+   if(!Number.isFinite(lo))lo=hi=0;
+   unit=unit||1;
+   const range=(hi-lo)/unit,width=range<255?1:range<65535?2:4,empty=2**(8*width)-1;
+   const buf=Buffer.alloc(13+width*nums.length);
+   buf.writeInt32LE(lo);buf.writeUInt32LE(unit,4);buf.writeUInt32LE(nums.length,8);buf[12]=width;
+   for(let i=0;i<nums.length;i++){
+    const n=nums[i],v=n===-2147483648?empty:(n-lo)/unit;
+    buf.writeUIntLE(v,13+i*width,width)
+   }
+   const file=key+(hourly?'-'+year:'')+'.gzdata';
+   fs.writeFileSync(path.join(folder,file),z.gzipSync(buf,{level:7}));
+   if(!hourly)break
   }
-  fs.writeFileSync(path.join(folder,key+'.gzdata'),z.gzipSync(buf,{level:4}))
  }
  const map=f=>Float64Array.from(g.T,(t,i)=>f(t,i));
  for(let key of ['T','Td','W','G','D','V','C','SLP','P'])save(key,g[key]);
@@ -54,4 +78,9 @@ module.exports=function build(dir,g,{rhFromTTd,heatIndexF,windChillF}){
   }
  }
  for(const [k,v] of Object.entries(daily))save(k,v)
+ // Clean only obsolete generated columns restored from the Pages build cache.
+ const legacy=path.join(dir,'events-v1');
+ if(fs.existsSync(legacy))for(const f of fs.readdirSync(legacy)){
+  if(/^[A-Za-z]+\.gzdata$/.test(f))fs.unlinkSync(path.join(legacy,f))
+ }
 }

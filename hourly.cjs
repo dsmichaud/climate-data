@@ -257,11 +257,14 @@ function summarizeSlot(g,days,h){
  return [...cols.map(summary),counts]
 }
 function processStation(id,st){
- const dir=path.join(base,id),g=createGrid(1991,last),loaded=[];
- for(const y of st.years.filter(y=>y>=1991&&y<=last).sort()){
+ const dir=path.join(base,id),g=createGrid(1991,last+1),loaded=[],eventYears=[];
+ for(const y of st.years.filter(y=>y>=1991&&y<=last+1).sort()){
   let p=path.join(dir,y+'.csv');
   let raw=fs.existsSync(p)?fs.readFileSync(p):z.gunzipSync(fs.readFileSync(p+'.gz'));
-  if(ingestIEM(g,raw.toString()))loaded.push(y)
+  if(ingestIEM(g,raw.toString())){
+   eventYears.push(y);
+   if(y<=last)loaded.push(y)
+  }
  }
  if(!loaded.length)return;
  finalize(g);const flags=qcGrid(g).length;
@@ -293,15 +296,16 @@ function processStation(id,st){
     }
    }
    const payload={id,from,to,month:m+1,rows,samples};
-   fs.writeFileSync(path.join(dir,'hourly-'+from+'-'+to+'-'+(m+1)+'.gzdata'),z.gzipSync(JSON.stringify(payload),{level:3}));
+   fs.writeFileSync(path.join(dir,'hourly-'+from+'-'+to+'-'+(m+1)+'.gzdata'),z.gzipSync(JSON.stringify(payload),{level:7}));
   }
   console.log(id,from,to,reports,'reports');
  }
- return {name:st.meta.name,tz:st.meta.tz,lat:st.meta.lat,lon:st.meta.lon,loaded,flags}
+ return {name:st.meta.name,tz:st.meta.tz,lat:st.meta.lat,lon:st.meta.lon,loaded,eventYears,flags}
 }
 const stations={},index=JSON.parse(fs.readFileSync(path.join(base,'index.json')));
 for(const [id,st] of Object.entries(index.stations)){
  if(!/^[A-Z0-9]{4}$/.test(id)||process.argv[3]&&id!==process.argv[3])continue;
  try{stations[id]=processStation(id,st)}catch(e){console.error(id,e);process.exitCode=1}
 }
-fs.writeFileSync(path.join(base,'hourly.json'),JSON.stringify({last,stations}));
+fs.writeFileSync(path.join(base,'hourly.json'),JSON.stringify({last,stations,eventVersion:2,eventLast:last+1,
+ eventThrough:new Date(Date.now()-86400000).toISOString().slice(0,10)}));
