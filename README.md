@@ -7,7 +7,7 @@ Python 3.12, curl and DuckDB. In a clean checkout run
     python -m pip install -r requirements.txt
     python build.py 2025 2026
 
-Use any list of four-digit years to backfill, preferably a few at a time. Default is the current UTC year on GitHub. Set REFRESH=1 to replace locally cached inputs. Allow several GB of scratch space. Generated files go to out/. GitHub Actions builds 1991 through the current year in batches on pipeline changes. Download the ZIP artifacts from the run page within 90 days. Each ZIP repeats the station metadata. Scheduled and manual workflows require the workflow on the default branch. Scheduled runs rebuild the current year only. Keep older partitions in durable storage before relying on this as an archive. No external storage credentials required.
+Use any list of four-digit years to backfill, preferably a few at a time. Default is the current UTC year on GitHub. Set REFRESH=1 to replace locally cached inputs. Allow several GB of scratch space. Generated files go to out/. 
 
 ## Data contract
 - stations.parquet has one row per NOAA GHCN-Daily station ID. region uses NOAA country codes, not ISO. Includes US (including HI), Canada, Mexico and available selected Central American, Caribbean and nearby island networks. Not restricted to airports. Coordinates and elevations in meters are current catalog metadata, not historical relocations.
@@ -21,3 +21,8 @@ Use any list of four-digit years to backfill, preferably a few at a time. Defaul
            count(*) FILTER (WHERE tmax_c*1.8+32 >= 80 AND tmax_c*1.8+32 < 90) AS days_in_80s
     FROM read_parquet('out/daily-*.parquet')
     WHERE id='USW00004743' AND NOT inverted GROUP BY 1 ORDER BY 1;
+
+## US publication
+[Annual files](https://github.com/dsmichaud/climate-data/releases/tag/us-1991-v1) are US only. Local out/ is for private processing. Never upload international observations or derivatives. Current and previous calendar years refresh daily at 10:42 UTC. Manual full rebuild regenerates the complete release. Initial migration uses validated run 50414969944 if available.
+
+high-bands.parquet stores unrounded daily high frequencies by year y, month m and band (lower Fahrenheit bound divided by ten, -5 includes all below -40, 12 includes all at or above 120). Map files contain ID, name, subdivision, latitude, longitude, qualifying years, valid days and counts in 18 bins. Each year requires 90% valid highs in every month. At least 80% of years must qualify. Ignore inverted pairs. Divide each count by qualifying years for observed days/year. Missing days are not filled. Periods end in 2025 or earlier. Rerun full build to apply revisions.

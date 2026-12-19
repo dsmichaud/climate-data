@@ -1,73 +1,64 @@
-name: Daily archive
+name: US climate archive
 on:
   push:
-    branches: [main, climate-data]
-    paths: ['.github/workflows/daily.yml', 'build.py', 'requirements.txt']
+    branches: [main]
+    paths: ['publish.py', '.github/workflows/daily.yml']
   workflow_dispatch:
     inputs:
-      year:
-        description: One year or all for 1991 through current year
-        type: string
-        default: all
+      rebuild:
+        description: Rebuild all years from NOAA
+        type: boolean
+        default: false
   schedule:
     - cron: '42 10 * * *'
 permissions:
-  contents: read
+  contents: write
+  actions: read
+concurrency:
+  group: us-publication
+  cancel-in-progress: false
 jobs:
-  plan:
+  publish:
     runs-on: ubuntu-latest
-    outputs:
-      years: ${{ steps.plan.outputs.years }}
-    steps:
-      - id: plan
-        env:
-          REQUEST: ${{ inputs.year }}
-        run: |
-          python - <<'PY'
-          import datetime, os, json
-          now = datetime.date.today().year
-          spec = os.environ['REQUEST'] or ('all' if os.environ['GITHUB_EVENT_NAME']=='push' else str(now))
-          years = list(range(1991,now+1)) if spec=='all' else [int(spec)]
-          assert all(1991<=y<=now for y in years)
-          with open(os.environ['GITHUB_OUTPUT'],'a') as out:
-              print('years='+json.dumps([' '.join(map(str,years[i:i+6])) for i in range(0,len(years),6)]),file=out)
-          PY
-  archive:
-    needs: plan
-    runs-on: ubuntu-latest
-    timeout-minutes: 90
-    strategy:
-      fail-fast: false
-      max-parallel: 3
-      matrix:
-        years: ${{ fromJSON(needs.plan.outputs.years) }}
+    timeout-minutes: 180
     env:
-      YEARS: ${{ matrix.years }}
+      GH_TOKEN: ${{ github.token }}
+      FULL: ${{ github.event_name == 'push' || inputs.rebuild }}
     steps:
       - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
       - run: python -m pip install -r requirements.txt
-      - name: Build annual partitions
-        run: python build.py $YEARS
-      - name: Verify outputs and summarize
+      - name: Prepare annual partitions
         run: |
-          python - <<'PY'
-          import os,json,duckdb
-          with open(os.environ['GITHUB_STEP_SUMMARY'],'a') as f:
-              print('|Year|Stations|Station-days|Last day|\n|---|---:|---:|---|',file=f)
-              for y in map(int,os.environ['YEARS'].split()):
-                  rows=json.load(open(f'out/manifest-{y}.json'))['regions']
-                  n,d,end=duckdb.sql(f"select count(distinct id),count(*),max(day) from 'out/daily-{y}.parquet'").fetchone()
-                  assert d==sum(r[2] for r in rows)==duckdb.sql(f"select sum(n_days) from 'out/coverage-{y}.parquet'").fetchone()[0]
-                  print(f'|{y}|{n:,}|{d:,}|{end}|',file=f)
-          PY
-      - uses: actions/upload-artifact@v4
-        with:
-          name: daily-${{ matrix.years }}
-          path: out/
-          if-no-files-found: error
-          retention-days: 90
+          if [[ "$FULL" == true ]]; then
+            if [[ "${{ github.event_name }}" == push ]] && gh run download 50414969944 --dir batches && [[ $(find batches -name 'daily-*.parquet' | wc -l) == 36 ]]; then
+              mkdir out
+              for batch in batches/*; do cp "$batch"/* out/; done
+            else
+              python build.py $(seq 1991 $(date -u +%Y))
+            fi
+            python publish.py --atlas
+          else
+            python build.py $(($(date -u +%Y)-1)) $(date -u +%Y)
+            python publish.py
+          fi
+      - name: Publish validated US files
+        run: |
+          if [[ "$FULL" == true ]]; then
+            tag=us-1991-v1
+            gh release view "$tag" >/dev/null 2>&1 || gh release create "$tag" --title "US daily archive from 1991" --notes "NOAA GHCN-Daily US stations. Latest year preliminary. See README for units, coverage and updates."
+            gh release upload "$tag" public/* --clobber
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git config user.name "github-actions[bot]"
+            git add atlas/*.json
+            if ! git diff --cached --quiet; then
+              git commit -m "Publish validated US maximum temperature frequencies"
+              git push origin HEAD:main
+            fi
+          else
+            tag=us-1991-v1
+            gh release view "$tag"
+            gh release upload "$tag" public/* --clobber
+          fi
