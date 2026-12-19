@@ -1,0 +1,73 @@
+name: Daily archive
+on:
+  push:
+    branches: [main, climate-data]
+    paths: ['.github/workflows/daily.yml', 'build.py', 'requirements.txt']
+  workflow_dispatch:
+    inputs:
+      year:
+        description: One year or all for 1991 through current year
+        type: string
+        default: all
+  schedule:
+    - cron: '42 10 * * *'
+permissions:
+  contents: read
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      years: ${{ steps.plan.outputs.years }}
+    steps:
+      - id: plan
+        env:
+          REQUEST: ${{ inputs.year }}
+        run: |
+          python - <<'PY'
+          import datetime, os, json
+          now = datetime.date.today().year
+          spec = os.environ['REQUEST'] or ('all' if os.environ['GITHUB_EVENT_NAME']=='push' else str(now))
+          years = list(range(1991,now+1)) if spec=='all' else [int(spec)]
+          assert all(1991<=y<=now for y in years)
+          with open(os.environ['GITHUB_OUTPUT'],'a') as out:
+              print('years='+json.dumps([' '.join(map(str,years[i:i+6])) for i in range(0,len(years),6)]),file=out)
+          PY
+  archive:
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        years: ${{ fromJSON(needs.plan.outputs.years) }}
+    env:
+      YEARS: ${{ matrix.years }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r requirements.txt
+      - name: Build annual partitions
+        run: python build.py $YEARS
+      - name: Verify outputs and summarize
+        run: |
+          python - <<'PY'
+          import os,json,duckdb
+          with open(os.environ['GITHUB_STEP_SUMMARY'],'a') as f:
+              print('|Year|Stations|Station-days|Last day|\n|---|---:|---:|---|',file=f)
+              for y in map(int,os.environ['YEARS'].split()):
+                  rows=json.load(open(f'out/manifest-{y}.json'))['regions']
+                  n,d,end=duckdb.sql(f"select count(distinct id),count(*),max(day) from 'out/daily-{y}.parquet'").fetchone()
+                  assert d==sum(r[2] for r in rows)==duckdb.sql(f"select sum(n_days) from 'out/coverage-{y}.parquet'").fetchone()[0]
+                  print(f'|{y}|{n:,}|{d:,}|{end}|',file=f)
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: daily-${{ matrix.years }}
+          path: out/
+          if-no-files-found: error
+          retention-days: 90
