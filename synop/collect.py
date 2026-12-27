@@ -49,7 +49,7 @@ def decode(text,now):
                     p=int(p[1:])/10
                     # Reject 4a3hhh geopotential groups and invalid pressures.
                     if p<100:p+=1000
-                    if not 870<=p<=1090:p=None
+                    if not 900<=p<=1090:p=None
                 w=a[2][3:]
                 if w=='99':w=groups.get('0','')[2:] if groups.get('0','').startswith('00') else ''
                 w=round(int(w)*(1.150779 if unit in '34' else 2.236936),1) if w.isdigit() and unit!='/' else None
@@ -71,7 +71,7 @@ def catalog(stations,ghcn):
         if lat is None or lon is None:continue
         matches=[x[:11] for x in ids.get(code,[]) if abs(float(x[12:20])-lat)<.12 and (abs(float(x[21:30])-lon)<.16 or abs(lat)==90)]
         name=s['name'].get('en') or next(iter(s['name'].values()),code)
-        out[code]=[name,s['country'],lat,lon,loc.get('elevation'),s.get('timezone'),s['identifiers'].get('icao'),matches[0] if len(matches)==1 else None]
+        out[code]=[name,s['country'],lat,lon,loc.get('elevation'),s.get('timezone'),s['identifiers'].get('icao'),matches[0] if len(matches)==1 else None,s.get('region')]
     return out
 
 def main():
@@ -80,7 +80,7 @@ def main():
     names=sorted(set(re.findall(r'gda01-synop-\d{12}\.txt',get(ROOT).decode())))
     for f in CACHE.glob('gda01-synop-*.txt'):
         if f.name not in names:f.unlink()
-    meta=CACHE/'metadata.json'
+    meta=CACHE/'metadata2.json'
     if not meta.exists() or time.time()-meta.stat().st_mtime>7*86400:
         sites=json.loads(gzip.decompress(get('https://bulk.meteostat.net/v2/stations/lite.json.gz')))
         ghcn=get('https://www.ncei.noaa.gov/pub/data/ghcn/daily/ghcnd-stations.txt').decode('utf8','replace')
