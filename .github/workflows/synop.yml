@@ -1,0 +1,41 @@
+name: Rolling land SYNOP observations
+on:
+  push:
+    branches: [main]
+    paths: ['synop/**', '.github/workflows/synop.yml']
+  schedule:
+    - cron: '36 * * * *'
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: synop-collector
+  cancel-in-progress: false
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: batches
+          key: synop-v1-${{ github.run_id }}
+          restore-keys: synop-v1-
+      - run: python3 synop/collect.py
+      - name: Replace only the generated observation snapshot
+        run: |
+          set -eu
+          ref=refs/heads/synop-live-v1
+          old=$(git ls-remote origin "$ref" | cut -f1)
+          if test -n "$old"; then
+            git fetch --depth=1 origin "$ref"
+            test "$(git log -1 --format=%s FETCH_HEAD)" = "Generated SYNOP snapshot"
+            test "$(git ls-tree --name-only FETCH_HEAD)" = "reports.json.gz"
+          fi
+          git config user.name github-actions
+          git config user.email 41898282+github-actions[bot]@users.noreply.github.com
+          blob=$(git hash-object -w reports.json.gz)
+          tree=$(printf "100644 blob %s\treports.json.gz\n" "$blob" | git mktree)
+          next=$(git commit-tree "$tree" -m "Generated SYNOP snapshot")
+          git push --force-with-lease="$ref:$old" origin "$next:$ref"
