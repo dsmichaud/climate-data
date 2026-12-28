@@ -3,18 +3,23 @@ on:
   push:
     branches: [main]
     paths: ['synop/**', '.github/workflows/synop.yml']
+  # GitHub starts only a few of these a day. They restart the chain below if it stops.
   schedule:
     - cron: '36 * * * *'
   workflow_dispatch:
-permissions:
-  contents: write
-concurrency:
-  group: synop-collector
-  cancel-in-progress: false
+permissions: {}
 jobs:
   collect:
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    permissions:
+      contents: write
+    concurrency:
+      group: synop-collector
+      cancel-in-progress: false
+    outputs:
+      snapshot: ${{ steps.state.outputs.snapshot }}
+      finished: ${{ steps.state.outputs.finished }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/cache@v4
@@ -24,6 +29,8 @@ jobs:
           restore-keys: synop-v1-
       - run: python3 synop/collect.py
       - name: Replace only the generated observation snapshot
+        # Runs on other branches collect without publishing.
+        if: github.ref == 'refs/heads/main'
         run: |
           set -eu
           ref=refs/heads/synop-live-v1
@@ -39,3 +46,40 @@ jobs:
           tree=$(printf "100644 blob %s\treports.json.gz\n" "$blob" | git mktree)
           next=$(git commit-tree "$tree" -m "Generated SYNOP snapshot")
           git push --force-with-lease="$ref:$old" origin "$next:$ref"
+      - name: Record the published snapshot
+        id: state
+        if: always()
+        run: |
+          echo "snapshot=$(git ls-remote origin refs/heads/synop-live-v1 | cut -f1)" >> "$GITHUB_OUTPUT"
+          echo "finished=$(date +%s)" >> "$GITHUB_OUTPUT"
+  # Each run starts the next one. The wait timer on the synop-refresh environment
+  # (Settings > Environments) sets the interval and uses no runner while it waits.
+  next:
+    needs: collect
+    if: ${{ !cancelled() && needs.collect.result != 'cancelled' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: synop-refresh
+    permissions:
+      actions: write
+      contents: read
+    steps:
+      - name: Start the next collection
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SNAPSHOT: ${{ needs.collect.outputs.snapshot }}
+          FINISHED: ${{ needs.collect.outputs.finished }}
+        run: |
+          set -euo pipefail
+          # Without the timer this job starts at once and the chain would never pause.
+          if [ $(($(date +%s) - ${FINISHED:-$(date +%s)})) -lt 600 ]; then
+            echo "::warning::No wait timer on the synop-refresh environment. Next collection left to the schedule."
+            exit 0
+          fi
+          # A newer run has published and starts its own successor. Keep one chain.
+          live=$(git ls-remote "https://github.com/$GITHUB_REPOSITORY" refs/heads/synop-live-v1 | cut -f1)
+          if [ "$live" != "$SNAPSHOT" ]; then
+            echo "A newer collection has taken over."
+            exit 0
+          fi
+          gh api -X POST "repos/$GITHUB_REPOSITORY/actions/workflows/synop.yml/dispatches" -f ref="$GITHUB_REF_NAME"
