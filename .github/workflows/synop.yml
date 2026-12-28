@@ -46,6 +46,9 @@ jobs:
           tree=$(printf "100644 blob %s\treports.json.gz\n" "$blob" | git mktree)
           next=$(git commit-tree "$tree" -m "Generated SYNOP snapshot")
           git push --force-with-lease="$ref:$old" origin "$next:$ref"
+      - name: Save reports for stations NOAA no longer covers
+        if: github.ref == 'refs/heads/main'
+        run: python3 synop/save.py
       - name: Record the published snapshot
         id: state
         if: always()
