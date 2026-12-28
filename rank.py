@@ -1,6 +1,10 @@
 """Build US ranking assets. Run with duckdb==1.4.4, public/stations.parquet,
-years/YYYY.parquet (1991..2025 daily releases), and climate data/KPSM/daily.csv
-saved as pease.csv. Serve the rankings directory at a versioned URL.
+years/YYYY.parquet (daily-YYYY.parquet for 1991..2025 from release us-1991-v1),
+and the published https://dsmichaud.github.io/climate/data/KPSM/daily.csv.gz,
+unzipped, as pease.csv. Rebuild when Pease's daily file is corrected, together
+with tools/atlas_frequency.py in climate, which makes the custom thresholds from
+the same inputs. Serve the rankings directory at a versioned URL: the page pins
+a commit of this repository in climate/rankings/index.html.
 Rows are [catalog index, year, valid days, sum, ...]. Temperature sums use
 hundredths F (mean uses twice that), water totals use tenths mm.
 High/low rows append threshold count, longest run, opening and closing run.
