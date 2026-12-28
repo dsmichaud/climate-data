@@ -8,10 +8,10 @@ def feed(stations):Path('reports.json.gz').write_bytes(gzip.compress(json.dumps(
 def run(*a,cwd=None):return subprocess.run(a,check=True,stdout=subprocess.PIPE,cwd=cwd).stdout
 
 class Parts(unittest.TestCase):
-    def test_split_keeps_main_hours_by_month_and_block(self):
+    def test_split_by_month_and_block(self):
         end=1798761600 # 2027-01-01 00:00 UTC
         got=save.split({'24266':[[],[[end-21600,1],[end-3600,4],[end,2]]],'10384':[[],[[end,3]]]},{'24266'})
-        self.assertEqual(got,{'2026-12/24.json.gz':{'24266':[[end-21600,1]]},'2027-01/24.json.gz':{'24266':[[end,2]]}})
+        self.assertEqual(got,{'2026-12/24.json.gz':{'24266':[[end-21600,1],[end-3600,4]]},'2027-01/24.json.gz':{'24266':[[end,2]]}})
     def test_merge_keeps_and_corrects(self):
         self.assertEqual(save.merge({'1':[[1,5],[2,6]],'2':[[1,7]]},{'1':[[2,8],[3,9]]}),{'1':[[1,5],[2,8],[3,9]],'2':[[1,7]]})
 

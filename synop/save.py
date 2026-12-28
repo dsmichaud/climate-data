@@ -9,7 +9,6 @@ from pathlib import Path
 
 REF='refs/heads/synop-saved-v1'
 TITLE='Saved SYNOP reports'
-HOURS={0,6,12,18}  # UTC. The main reports, which WMO members exchange most freely. Others are not kept.
 EVERY=8*3600      # the feed reaches back 24 hours, so two saves in a row can fail without loss
 ME={k:v for who in ('AUTHOR','COMMITTER') for k,v in ((f'GIT_{who}_NAME','github-actions'),(f'GIT_{who}_EMAIL','41898282+github-actions[bot]@users.noreply.github.com'))}
 
@@ -22,9 +21,7 @@ def split(stations,codes):
     for code,(_,rows) in stations.items():
         if code not in codes:continue
         for row in rows:
-            at=dt.datetime.fromtimestamp(row[0],dt.timezone.utc)
-            if at.hour not in HOURS:continue
-            month=at.strftime('%Y-%m')
+            month=dt.datetime.fromtimestamp(row[0],dt.timezone.utc).strftime('%Y-%m')
             out.setdefault(f'{month}/{code[:2]}.json.gz',{}).setdefault(code,[]).append(row)
     return out
 
