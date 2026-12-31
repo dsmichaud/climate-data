@@ -19,6 +19,18 @@ def download(name):
         except OSError:return None
     return file.read_bytes().decode('ascii','replace')
 
+def snow_depth(a):
+    """Snow on the ground in cm, from group 4E'sss of section 3. 0 is ice, a trace or patches. None when not reported."""
+    if '333' not in a:return None
+    for x in a[a.index('333')+1:]:
+        if x in ('444','555') or x.startswith('222'):break
+        # The groups run in order, so a later group that happens to start with 4 (after 5 or more) is something else.
+        if x[:1] in '56789' and len(x)==5:break
+        if re.fullmatch(r'4[0-9/]\d{3}',x):
+            sss=int(x[2:])
+            return None if sss in (0,999) else 0 if sss>=997 else sss
+    return None
+
 def decode(text,now):
     # Only land reports with an explicit AAXX time group. Never use the
     # bulletin's arrival time for late transmissions and corrections.
@@ -34,7 +46,7 @@ def decode(text,now):
             for msg in part[head.end():].split('=')[:-1]:
                 a=msg.split()
                 if len(a)<4 or not re.fullmatch(r'\d{5}',a[0]) or not all(re.fullmatch('[0-9/]{5}',x) for x in a[1:3]):continue
-                groups={}
+                groups={};depth=snow_depth(a)
                 for x in a[3:]:
                     if x in ('333','444','555') or x.startswith('222'):break
                     if re.fullmatch(r'\d{5}',x):groups.setdefault(x[0],x)
@@ -55,7 +67,8 @@ def decode(text,now):
                 w=round(int(w)*(1.150779 if unit in '34' else 2.236936),1) if w.isdigit() and unit!='/' else None
                 if w is not None and w>220:w=None
                 if any(x is not None for x in (t,d,p,w)):
-                    yield a[0],int(stamp.timestamp()),[t,d,p,w]
+                    # Depth is last and only there when reported, so older readers of these rows are unaffected.
+                    yield a[0],int(stamp.timestamp()),[t,d,p,w]+([depth] if depth is not None else [])
 
 def catalog(stations,ghcn):
     ids={}
@@ -94,7 +107,8 @@ def main():
             for code,at,row in decode(raw,now):
                 if code in stations:grouped.setdefault(code,{})[at]=row
     result={k:[stations[k],[[at,*row] for at,row in sorted(v.items())]] for k,v in grouped.items()}
-    print(count,len(names),'batches;',len(result),'stations')
+    deep=[r[5] for _,rows in result.values() for r in rows if len(r)>5]
+    print(count,len(names),'batches;',len(result),'stations;',sum(any(len(r)>5 for r in rows) for _,rows in result.values()),'with snow depth, deepest',max(deep,default=None),'cm')
     if count<.75*len(names) or len(result)<100:raise ValueError('Incomplete download, retaining last snapshot')
     Path('reports.json.gz').write_bytes(gzip.compress(json.dumps(dict(built=int(now.timestamp()),batches=count,listed=len(names),stations=result),separators=(',',':')).encode()))
 if __name__=='__main__':main()
