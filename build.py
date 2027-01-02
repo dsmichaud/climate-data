@@ -15,6 +15,11 @@ def fetch(key):
         subprocess.run(['curl','-fsSL','--retry','4','--max-time','600',root+key,'-o',str(tmp)],check=True)
         tmp.replace(p)
     return p
+def posted(key):
+    code=subprocess.run(['curl','-sIL','--retry','4','--max-time','60','-o','/dev/null','-w','%{http_code}',root+key],capture_output=True,text=True).stdout
+    if code=='404':return False
+    assert code=='200',f'{key}: HTTP {code}'
+    return True
 def sha(path):
     with open(path,'rb') as f:return hashlib.file_digest(f,'sha256').hexdigest()
 def export(query,name):
@@ -59,7 +64,10 @@ def daily(year):
         bool_or(m='T') filter(el='SNOW') is true as snow_trace
         from clean group by id,day""")
     assert sql(f"select count(*) from days where year(day)!={year}").fetchone()[0]==0
-    assert sql("select count(distinct left(id,2)) from days where left(id,2) in ('US','CA','MX')").fetchone()[0]==3
+    # A finished year must hold all three countries. The current year only needs US
+    # early on, because Mexican reports reach NOAA several days late.
+    need=('US','CA','MX') if year<dt.date.today().year else ('US',)
+    assert sql(f"select count(distinct left(id,2)) from days where left(id,2) in {need+('',)}").fetchone()[0]==len(need)
     export('select *,coalesce(tmax_c<tmin_c,false) as inverted from days order by id,day',f'daily-{year}.parquet')
     export('select id,count(*) as n_days,min(day) first_day,max(day) last_day,count(tmax_c) n_high,count(tmin_c) n_low,count(precip_mm) n_precip from days group by id order by id',f'coverage-{year}.parquet')
     return dict(year=year,source_sha256=sha(src),excluded=sql('select count(*) from obs where q is not null or v=-9999').fetchone()[0],regions=sql('select left(id,2),count(distinct id),count(*),min(day),max(day) from days group by 1 order by 1').fetchall())
@@ -68,6 +76,10 @@ if __name__=='__main__':
     for arg in sys.argv[1:] or [dt.date.today().year]:
         yr=int(arg)
         assert 1763<=yr<=dt.date.today().year
+        if yr==dt.date.today().year and not posted(f'ghcn/daily/by_year/{yr}.csv.gz'):
+            # NOAA starts the new year's file a few days into January.
+            print(f'NOAA has not posted {yr} yet, skipping it',flush=True)
+            continue
         report=daily(yr)
         report.update(catalog_sources=meta,built_utc=dt.datetime.now(dt.timezone.utc))
         (out/f'manifest-{yr}.json').write_text(json.dumps(report,default=str,indent=2))
